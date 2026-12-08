@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-ssr
+android
+*.local
+.DS_Store
+ota-keys/
+ota-dist/
