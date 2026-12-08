@@ -1,0 +1,64 @@
+name: Publish OTA Web Update (No APK Rebuild)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'מספר גרסה חדש (למשל 1.1.1)'
+        required: true
+        default: '1.1.1'
+      changelogHe:
+        description: 'פירוט השינויים בעברית'
+        required: true
+        default: 'פרסום עדכון OTA ראשון'
+      minNativeVersion:
+        description: 'גרסת שלד Android מינימלית נדרשת'
+        required: true
+        default: '1.0.0'
+
+jobs:
+  publish-ota:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Web Bundle
+        run: npm run build
+
+      - name: Package & Sign OTA Bundle (Ed25519 + SHA-256)
+        env:
+          OTA_PRIVATE_KEY_PEM: ${{ secrets.OTA_PRIVATE_KEY_PEM }}
+        run: |
+          node scripts/ota-publish.mjs \
+            --version "${{ github.event.inputs.version }}" \
+            --minNative "${{ github.event.inputs.minNativeVersion }}" \
+            --changelog "${{ github.event.inputs.changelogHe }}" \
+            --baseUrl "https://raw.githubusercontent.com/${{ github.repository }}/ota-releases/bundles/${{ github.event.inputs.version }}"
+
+      - name: Push Signed OTA Release to ota-releases Branch (HTTPS)
+        run: |
+          git config user.name "OTA Release Bot"
+          git config user.email "ota-bot@users.noreply.github.com"
+          git fetch origin ota-releases || true
+          if git show-ref --verify --quiet refs/remotes/origin/ota-releases; then
+            git checkout -B ota-releases origin/ota-releases
+          else
+            git checkout --orphan ota-releases
+            git rm -rf . || true
+          fi
+          cp -r ota-dist/* .
+          git add ota-manifest.json bundles/
+          git commit -m "OTA Release v${{ github.event.inputs.version }}"
+          git push origin ota-releases --force
+          
